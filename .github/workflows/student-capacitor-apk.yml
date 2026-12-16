@@ -11,12 +11,21 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: Tilawah Student
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Locate app folder
+        run: |
+          CFG="$(find . -maxdepth 3 -name capacitor.config.json -not -path '*/node_modules/*' | head -1)"
+          if [ -z "$CFG" ]; then
+            echo "::error::capacitor.config.json not found. Make sure the 'Tilawah Student' folder is uploaded to the repo."
+            find . -maxdepth 2 -not -path './.git*' | head -50
+            exit 1
+          fi
+          APP_DIR="$(dirname "$CFG")"
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "App folder: $APP_DIR"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -30,27 +39,33 @@ jobs:
           java-version: '17'
 
       - name: Install Capacitor dependencies
+        working-directory: ${{ env.APP_DIR }}
         run: npm install
 
       - name: Build web files (www)
+        working-directory: ${{ env.APP_DIR }}
         run: npm run build:web
 
       - name: Add Android platform
+        working-directory: ${{ env.APP_DIR }}
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
       # اختياري: ملف Firebase للإشعارات البعيدة (أضفه كسر GOOGLE_SERVICES_JSON)
       - name: Firebase config (optional)
+        working-directory: ${{ env.APP_DIR }}
         env:
           GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GSJ" ]; then echo "$GSJ" > android/app/google-services.json; echo "google-services.json added"; fi
 
       - name: Sync Capacitor
+        working-directory: ${{ env.APP_DIR }}
         run: npx cap sync android
 
       # أيقونة التطبيق + أيقونة الإشعار (شعار تلاوة) + أذونات الإشعارات
       - name: Apply Tilawa icons and notification settings
+        working-directory: ${{ env.APP_DIR }}
         run: |
           cp -r android-res/res/. android/app/src/main/res/
           python3 - <<'PY'
@@ -72,6 +87,7 @@ jobs:
           sed -i "s/versionName \"[^\"]*\"/versionName \"2.0.${{ github.run_number }}\"/" android/app/build.gradle
 
       - name: Build release APK and AAB (unsigned)
+        working-directory: ${{ env.APP_DIR }}
         run: |
           cd android
           chmod +x gradlew
@@ -79,6 +95,7 @@ jobs:
 
       # مفتاح التوقيع: من الأسرار إن وُجدت، وإلا يُنشأ مفتاح مؤقت لهذه النسخة فقط
       - name: Prepare signing key
+        working-directory: ${{ env.APP_DIR }}
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           IN_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -100,6 +117,7 @@ jobs:
           { echo "KS=$KS"; echo "KS_PASS=$KS_PASS"; echo "KEY_ALIAS=$KEY_ALIAS"; echo "KEY_PASS=$KEY_PASS"; } >> "$GITHUB_ENV"
 
       - name: Sign APK and AAB
+        working-directory: ${{ env.APP_DIR }}
         run: |
           mkdir -p dist
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -119,5 +137,5 @@ jobs:
         with:
           name: tilawah-student-release
           path: |
-            Tilawah Student/dist/tilawa-student.apk
-            Tilawah Student/dist/tilawa-student.aab
+            ${{ env.APP_DIR }}/dist/tilawa-student.apk
+            ${{ env.APP_DIR }}/dist/tilawa-student.aab
