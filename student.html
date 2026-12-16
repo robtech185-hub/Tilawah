@@ -1,0 +1,143 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تطبيق الطالب | تلاوة</title><meta name="robots" content="noindex"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon-192.png"><meta name="theme-color" content="#3b1d8a">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700;800&family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="accounts.css"><link rel="stylesheet" href="portal.css"></head>
+<body class="portal"><div id="app"><div class="tl-splash"><div class="tl-halo"><img src="assets/logo.png" alt="تلاوة"></div><b>تطبيق الطالب — تلاوة</b><small>جارٍ تجهيز بطاقتك وكراستك…</small></div></div>
+<script src="config.js"></script><script src="dialog.js"></script><script src="accounts.js"></script><script src="icons.js"></script><script src="notifications.js"></script><script src="teacher-finder.js"></script><script src="cert.js"></script><script src="card.js"></script><script src="rating.js"></script><script src="portal.js"></script>
+<script>
+(function () {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+  const { start, userCard, memberCard, chat, q, esc, fd, fdate, $ } = Portal, T = window.TLA, hm = t => String(t || "").slice(0, 5);
+  const lvTag = lv => lv === "ممتاز" ? "ok" : lv === "متوسط" ? "warn" : "";
+
+  const certHtml = x => `<article class="cert-card">
+    <span class="cert-seal">🏅 شهادة معتمدة</span>
+    <h4>شهادة شكر وتقدير إلكترونية</h4>
+    <div class="cert-name">${esc(x.student_name)}</div>
+    <p><b>${esc(x.title)}</b></p>
+    ${x.reason ? `<p class="mut" style="margin-top:4px">${esc(x.reason)}</p>` : ""}
+    <div class="cert-foot"><span>✍️ المعلم: <b>${esc(x.teacher_name)}</b></span><span>📅 ${fdate(x.created_at)}</span><span>المرجع: #${esc(x.cert_code)}</span></div>
+  </article>`;
+
+  const prideHtml = x => `<article class="pride-card">
+    <h4><span>${esc(x.badge)} — ${esc(x.title)}</span><span class="tag">من: ${esc(x.parent_name)}</span></h4>
+    <div class="pride-body">${esc(x.message)}</div>
+    <p class="mut" style="margin-top:8px">📅 ${fdate(x.created_at)}</p>
+  </article>`;
+
+  start({ role: "student", table: "tl_students", tabs: [
+    { icon: "🏠", label: "الرئيسية", render: async (pg, c) => {
+      const [ln, ls, rp, rs, certs, prides] = await Promise.all([
+        q(c.sb.from("tl_links").select("status").eq("student_id", c.uid)),
+        q(c.sb.from("tl_lessons").select("*").eq("student_id", c.uid).gte("starts_at", new Date(Date.now() - 36e5).toISOString()).order("starts_at").limit(10)),
+        q(c.sb.from("tl_reports").select("level").eq("student_id", c.uid).order("report_date", { ascending: false })),
+        q(c.sb.from("tl_exam_results").select("id").eq("student_id", c.uid)),
+        c.sb.from("tl_certificates").select("id", { count: "exact", head: true }).eq("student_id", c.uid).then(r => r.count || 0).catch(() => 0),
+        c.sb.from("tl_pride_messages").select("id", { count: "exact", head: true }).eq("student_id", c.uid).then(r => r.count || 0).catch(() => 0)
+      ]), m = c.me;
+      const activeT = ln.filter(x => x.status === "active").length;
+      const curLevel = rp[0] ? rp[0].level : m.level;
+      const uc = userCard({
+        id: c.uid, role: "student", name: m.full_name, phone: m.whatsapp, email: m.email, photo: m.photo, editablePhoto: true,
+        onPhoto: async f => {
+          try {
+            const p = c.uid + "/a.jpg", b = await Portal.shrink(f, 600);
+            await q(c.sb.storage.from("tl-avatars").upload(p, b, { upsert: true, contentType: "image/jpeg" }));
+            const u = c.sb.storage.from("tl-avatars").getPublicUrl(p).data.publicUrl + "?t=" + Date.now();
+            await q(c.sb.rpc("tl_set_photo", { p_url: u }));
+            c.me.photo = u;
+            const phAv = document.getElementById("phAv"); if (phAv) phAv.innerHTML = `<img src="${esc(u)}" alt="">`;
+            c.go(0);
+          } catch (x) { TLUI.error(x); }
+        },
+        sub: `📧 <bdi dir="ltr">${esc(m.email)}</bdi>${m.country ? ` • 🌍 ${esc(m.country)}` : ""}`,
+        chips: [`⭐ المستوى: ${curLevel}`, `👨‍🏫 ${activeT} معلم`, `🏆 ${certs + prides} تكريم`]
+      });
+      pg.innerHTML = uc.html + `
+        <div class="stats-row">
+          <div class="st-box"><b>${activeT}</b><small>معلمون نشطون</small></div>
+          <div class="st-box"><b>${rp.length}</b><small>تقييمات الكراسة</small></div>
+          <div class="st-box"><b>${rs.length}</b><small>اختبارات منجزة</small></div>
+        </div>
+        <div class="honor-shortcuts">
+          <button type="button" class="honor-tile certs" id="goCerts"><em>📜</em><div><b>قسم الشهادات (${certs})</b><small>شهادات التقدير من معلميك</small></div></button>
+          <button type="button" class="honor-tile prides" id="goPrides"><em>💌</em><div><b>قسم رسائل الفخر (${prides})</b><small>رسائل التشجيع من ولي أمرك</small></div></button>
+        </div>
+        <h3>📅 حصصي القادمة</h3>
+        <div class="card">${ls.length ? ls.map(l => `<div class="row"><div><b>📖 ${esc(l.subject || "حصة تلاوة")}</b><div class="mut">${l.duration_min} دقيقة</div></div><div style="text-align:left"><span class="tag">${fd(l.starts_at)}</span>${l.meeting_url ? `<div style="margin-top:4px"><a class="tag ok" href="${esc(l.meeting_url)}" target="_blank" rel="noopener">🔗 دخول الحصة</a></div>` : ""}</div></div>`).join("") : '<p class="lead">لا توجد حصص قادمة حاليًا</p>'}</div>`;
+      uc.bind(pg);
+      $("#goCerts").onclick = () => { c.honorSec = "certs"; c.go(3); };
+      $("#goPrides").onclick = () => { c.honorSec = "prides"; c.go(3); };
+    } },
+    { icon: "📓", label: "كراستي", render: async (pg, c) => {
+      const byNew = (a, b) => String(b.report_date || "").localeCompare(String(a.report_date || "")) || String(b.created_at || "").localeCompare(String(a.created_at || "")) || (Number(b.id) || 0) - (Number(a.id) || 0);
+      const r = (await q(c.sb.from("tl_reports").select("*").eq("student_id", c.uid).order("report_date", { ascending: false }).limit(80))).slice().sort(byNew);
+      pg.innerHTML = `<h3>📓 كراستي الإلكترونية</h3>` + (r.length ? r.map(x => TasmeeCard(x, c.me.full_name)).join("") : '<div class="card"><p class="lead">ستظهر هنا ملاحظات معلمك وتقييم كل حصة.</p></div>');
+    } },
+    { icon: "🧪", label: "الاختبارات", render: async (pg, c) => {
+      const [ex, rs] = await Promise.all([
+        q(c.sb.from("tl_exams").select("id,title,questions").order("created_at", { ascending: false }).limit(30)),
+        q(c.sb.from("tl_exam_results").select("exam_id,score,total").eq("student_id", c.uid))
+      ]), done = Object.fromEntries(rs.map(r => [r.exam_id, r]));
+      pg.innerHTML = `<h3>🧪 بوابة الاختبارات</h3>` + (ex.length ? ex.map(e => `<div class="card row"><div><b>📝 ${esc(e.title)}</b><div class="mut">${e.questions.length} سؤال</div></div>${done[e.id] ? `<span class="tag ok">✅ ${done[e.id].score} / ${done[e.id].total}</span>` : `<button class="btn small gold" style="width:auto" data-e="${e.id}">ابدأ الاختبار</button>`}</div>`).join("") : '<div class="card"><p class="lead">لا توجد اختبارات متاحة حاليًا. تظهر هنا اختبارات معلمك.</p></div>');
+      pg.querySelectorAll("[data-e]").forEach(b => b.onclick = () => {
+        const e = ex.find(x => x.id === b.dataset.e);
+        pg.innerHTML = `<h3>📝 ${esc(e.title)}</h3>` + e.questions.map((x, i) => `<div class="card"><b>${i + 1}. ${esc(x.q)}</b>${x.o.map((o, k) => `<label class="qopt"><input type="radio" name="q${i}" value="${k}"><span>${esc(o)}</span></label>`).join("")}</div>`).join("") + '<div class="err" id="xe"></div><button class="btn gold" id="xs">إنهاء وإرسال الإجابات</button>';
+        $("#xs").onclick = async () => {
+          let s = 0; for (let i = 0; i < e.questions.length; i++) { const v = pg.querySelector(`input[name=q${i}]:checked`); if (!v) return $("#xe").textContent = "أجب عن جميع الأسئلة أولًا"; if (+v.value === e.questions[i].a) s++; }
+          $("#xs").disabled = true;
+          try {
+            await q(c.sb.from("tl_exam_results").insert({ exam_id: e.id, student_id: c.uid, score: s, total: e.questions.length }));
+            pg.innerHTML = `<div class="card" style="text-align:center"><h2>🎉 أحسنت!</h2><p class="lead">درجتك هي <b>${s} من ${e.questions.length}</b></p><button class="btn gold" id="bk">العودة للاختبارات</button></div>`;
+            $("#bk").onclick = () => c.go(2);
+          } catch (x) { $("#xe").textContent = x.message; $("#xs").disabled = false; }
+        };
+      });
+    } },
+    { icon: "🏆", label: "التكريم", render: async (pg, c) => {
+      const [certs, prides] = await Promise.all([
+        c.sb.from("tl_certificates").select("*").eq("student_id", c.uid).order("created_at", { ascending: false }).limit(50).then(r => r.data || []).catch(() => []),
+        c.sb.from("tl_pride_messages").select("*").eq("student_id", c.uid).order("created_at", { ascending: false }).limit(50).then(r => r.data || []).catch(() => [])
+      ]);
+      let sec = c.honorSec || "certs";
+      c.honorSec = null;
+
+      const draw = () => {
+        pg.innerHTML = `<h3>🏆 بوابة التكريم والإنجازات</h3>
+          <div class="honor-nav">
+            <button type="button" class="c${sec === "certs" ? " on" : ""}" data-sec="certs">📜 قسم الشهادات (${certs.length})</button>
+            <button type="button" class="p${sec === "prides" ? " on" : ""}" data-sec="prides">💌 رسائل الفخر (${prides.length})</button>
+          </div>
+          ${sec === "certs" ? `
+            <section class="honor-sec">
+              <div class="honor-sec-head">
+                <div><h2>📜 قسم شهادات التقدير الإلكترونية</h2><small class="mut">شهادات موثّقة صادرة من معلميك تقديرًا لتفوقك</small></div>
+                ${certs.length ? `<button type="button" class="btn small line" style="width:auto" id="prCert">🖨 طباعة</button>` : ""}
+              </div>
+              ${certs.length ? certs.map(certHtml).join("") : '<p class="lead">لا توجد شهادات تقدير بعد. ستصلك هنا بمجرد أن يصدر لك معلمك شهادة تقدير ✨</p>'}
+            </section>
+          ` : `
+            <section class="honor-sec">
+              <div class="honor-sec-head">
+                <div><h2>💌 قسم رسائل الفخر من ولي الأمر</h2><small class="mut">كلمات تشجيع ووسام فخر من أهلك لرحلتك مع القرآن</small></div>
+              </div>
+              ${prides.length ? prides.map(prideHtml).join("") : '<p class="lead">لا توجد رسائل فخر بعد. ستصلك هنا عند إرسالها من بوابة ولي الأمر 🌟</p>'}
+            </section>
+          `}`;
+        pg.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { sec = b.dataset.sec; draw(); });
+      Cert.hydrate(pg, certs);
+      Cert.hydrateMsgs(pg, prides);
+        const pb = $("#prCert"); if (pb) pb.onclick = () => window.print();
+      };
+      draw();
+    } },
+    { icon: "🔍", label: "المعلمون", render: async (pg, c) => {
+      const ts = await q(c.sb.from("tl_teachers").select("user_id,full_name,country,work_days,hour_from,hour_to,price,currency,rating,photo,cover").eq("status", "approved"));
+      const lk = Object.fromEntries((await q(c.sb.from("tl_links").select("teacher_id,status").eq("student_id", c.uid))).map(x => [x.teacher_id, x.status]));
+      if (!ts.length) return pg.innerHTML = '<div class="card"><h2>🔍 اختيار المعلم</h2><p class="lead">لا يوجد معلمون معتمدون حاليًا. سنُعلمك فور انضمام معلمين جدد ✨</p></div>';
+      pg.innerHTML = '<div id="rateBox"></div><div id="finderBox"></div>';
+      TeacherRating.mount($("#rateBox"), c, ts.filter(x => lk[x.user_id] === "active")).catch(() => {});
+      TeacherFinder.mount($("#finderBox"), c, ts, lk);
+    } },
+    { icon: "💬", label: "الدردشة", isChat: true, render: (pg, c) => chat(pg, c) }
+  ] });
+})();
+</script></body></html>

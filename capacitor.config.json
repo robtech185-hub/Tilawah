@@ -1,0 +1,18 @@
+{
+  "appId": "com.tilawah.student",
+  "appName": "تلاوة الطالب",
+  "webDir": "www",
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_tilawa",
+      "iconColor": "#3b1d8a"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "tilawah-student",
+  "version": "2.0.0",
+  "private": true,
+  "description": "تطبيق الطالب المنفصل — منصة تلاوة",
+  "scripts": {
+    "cap:sync": "npm run build:web && npx cap sync android",
+    "cap:open": "npx cap open android",
+    "build:web": "node build-web.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/local-notifications": "^6.1.0",
+    "@capacitor/push-notifications": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}
