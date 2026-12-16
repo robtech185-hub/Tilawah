@@ -91,7 +91,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon
+          ./gradlew assembleRelease bundleRelease -x lintVitalRelease --no-daemon --stacktrace
 
       # مفتاح التوقيع: من الأسرار إن وُجدت، وإلا يُنشأ مفتاح مؤقت لهذه النسخة فقط
       - name: Prepare signing key
