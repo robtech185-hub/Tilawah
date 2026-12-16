@@ -67,7 +67,10 @@ jobs:
       - name: Apply Tilawa icons and notification settings
         working-directory: ${{ env.APP_DIR }}
         run: |
+          # حذف أي ملفات دخيلة (مثل Gg.txt) من مجلد الموارد: أندرويد يقبل png و xml فقط
+          find android-res/res -type f ! -name '*.png' ! -name '*.xml' -print -delete
           cp -r android-res/res/. android/app/src/main/res/
+          find android/app/src/main/res -type f ! -name '*.png' ! -name '*.xml' ! -name '*.webp' ! -name '*.jpg' -print -delete
           python3 - <<'PY'
           import re
           p = "android/app/src/main/AndroidManifest.xml"
