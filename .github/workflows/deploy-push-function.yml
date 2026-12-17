@@ -1,0 +1,37 @@
+name: Deploy push function (Supabase)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'supabase/functions/send-push/**'
+      - '.github/workflows/deploy-push-function.yml'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: fvydecjoebdihtgiteka
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Check secrets
+        env:
+          A: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          B: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          C: ${{ secrets.PUSH_WEBHOOK_SECRET }}
+        run: |
+          for n in A B C; do eval v=\$$n; [ -n "$v" ] || { echo "::error::A required secret is missing (SUPABASE_ACCESS_TOKEN / FIREBASE_SERVICE_ACCOUNT / PUSH_WEBHOOK_SECRET)"; exit 1; }; done
+      - name: Set function secrets
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          WS: ${{ secrets.PUSH_WEBHOOK_SECRET }}
+        run: |
+          B64="$(printf '%s' "$SA" | base64 -w0)"
+          supabase secrets set "FIREBASE_SERVICE_ACCOUNT_B64=$B64" "PUSH_WEBHOOK_SECRET=$WS" --project-ref "$PROJECT_REF"
+      - name: Deploy send-push
+        run: supabase functions deploy send-push --project-ref "$PROJECT_REF" --no-verify-jwt --use-api

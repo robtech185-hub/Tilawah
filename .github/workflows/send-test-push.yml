@@ -1,0 +1,27 @@
+name: Send test push (to all devices)
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: 'عنوان الإشعار'
+        default: 'تجربة إشعار تلاوة'
+      body:
+        description: 'نص الإشعار'
+        default: 'إذا وصلك هذا الإشعار والتطبيق مغلق فالنظام يعمل'
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send broadcast
+        env:
+          WS: ${{ secrets.PUSH_WEBHOOK_SECRET }}
+          T: ${{ inputs.title }}
+          B: ${{ inputs.body }}
+        run: |
+          PAYLOAD="$(jq -n --arg t "$T" --arg b "$B" '{broadcast:{title:$t,body:$b}}')"
+          curl -sS -X POST "https://fvydecjoebdihtgiteka.supabase.co/functions/v1/send-push" \
+            -H "Content-Type: application/json" -H "x-push-secret: $WS" -d "$PAYLOAD" | tee result.json
+          echo
+          jq -e '.ok == true' result.json >/dev/null

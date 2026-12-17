@@ -57,7 +57,14 @@ jobs:
         env:
           GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GSJ" ]; then echo "$GSJ" > android/app/google-services.json; echo "google-services.json added"; fi
+          if [ -n "$GSJ" ]; then
+            echo "$GSJ" > android/app/google-services.json
+            sed -i 's/ENABLE_PUSH: *false/ENABLE_PUSH: true/' www/config.js
+            grep -n ENABLE_PUSH www/config.js
+            echo "google-services.json added, push enabled"
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret missing: push notifications are OFF in this build"
+          fi
 
       - name: Sync Capacitor
         working-directory: ${{ env.APP_DIR }}
