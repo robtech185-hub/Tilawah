@@ -48,6 +48,11 @@
       const mon = window.TLNotif.startMonitor(c, drawNotifs);
       $("#nBtn").onclick = () => { drawNotifs(mon.getItems()); dlg.showModal(); mon.markAllRead(); };
       $("#nClose").onclick = () => dlg.close();
+      (async () => {
+        const ln = window.Capacitor?.Plugins?.LocalNotifications;
+        const on = ln ? (await ln.checkPermissions()).display === "granted" : window.Notification?.permission === "granted";
+        if (on) $("#nEnable").textContent = "✅ الإشعارات مفعّلة";
+      })().catch(() => {});
       $("#nEnable").onclick = async () => {
         const ok = await mon.enableNative();
         $("#nEnable").textContent = ok ? "✅ الإشعارات مفعّلة بنجاح" : "⚠ فعّل الإشعارات من إعدادات المتصفح/الجهاز";
