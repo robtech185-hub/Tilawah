@@ -23,15 +23,82 @@
     <p class="mut" style="margin-top:8px">📅 ${fdate(x.created_at)}</p>
   </article>`;
 
+  // ===== إعلانات الصفحة الرئيسية (من جدول tl_ads: المنصة app والحالة active) =====
+  const isHttps = u => /^https:\/\//i.test(String(u || ""));
+  async function loadAds(c) {
+    try {
+      const now = Date.now();
+      const rows = await q(c.sb.from("tl_ads").select("id,title,image,link,starts_at,ends_at,sort").eq("status", "active").eq("platform", "app").order("sort", { ascending: true }).limit(10));
+      return (rows || []).filter(a => isHttps(a.image) && isHttps(a.link) && (!a.starts_at || new Date(a.starts_at) <= now) && (!a.ends_at || new Date(a.ends_at) >= now));
+    } catch (_) { return []; }
+  }
+  const adsHtml = ads => ads.length ? `<section class="ad-slot" id="adSlot" aria-label="إعلان"><span class="ad-tag">إعلان</span>
+    <div class="ad-track">${ads.map((a, i) => `<a class="ad-slide${i ? "" : " on"}" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-id="${esc(a.id)}" aria-label="${esc(a.title)}"><img src="${esc(a.image)}" alt="${esc(a.title)}" loading="lazy" onerror="this.closest('a').remove()"></a>`).join("")}</div>
+    ${ads.length > 1 ? `<div class="ad-dots">${ads.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}</section>` : "";
+  function bindAds(pg, c) {
+    clearInterval(c._adTm);
+    const box = pg.querySelector("#adSlot"); if (!box) return;
+    const seen = c._adSeen || (c._adSeen = new Set());
+    const track = (id, kind) => { try { c.sb.rpc("tl_ad_track", { p_id: String(id), p_kind: kind }).then(() => {}, () => {}); } catch (_) {} };
+    const slides = () => [...box.querySelectorAll(".ad-slide")];
+    const dots = [...box.querySelectorAll(".ad-dots i")];
+    let cur = 0;
+    const show = i => {
+      const s = slides(); if (!s.length) return;
+      cur = (i + s.length) % s.length;
+      s.forEach((el, k) => el.classList.toggle("on", k === cur));
+      dots.forEach((d, k) => d.classList.toggle("on", k === cur));
+      const id = s[cur].dataset.id; if (!seen.has(id)) { seen.add(id); track(id, "view"); }
+    };
+    box.addEventListener("click", e => { const a = e.target.closest(".ad-slide"); if (a) track(a.dataset.id, "click"); });
+    show(0);
+    if (slides().length > 1) c._adTm = setInterval(() => { if (!document.body.contains(box)) return clearInterval(c._adTm); if (!document.hidden) show(cur + 1); }, 6000);
+  }
+
+
+  // ===== جدولي: الحصص والاختبارات بأيقونتين مختلفتين =====
+  const ICO_LESSON = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5"/></svg>';
+  const ICO_EXAM = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17.5" rx="2.2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 12.5l1.8 1.8 3.2-3.4M8.5 17h7"/></svg>';
+  const dayKey = d => { const x = new Date(d); return x.getFullYear() + "-" + (x.getMonth() + 1) + "-" + x.getDate(); };
+  const dayLabel = d => { const t = new Date(), x = new Date(d), k = dayKey(x);
+    if (k === dayKey(t)) return "اليوم"; if (k === dayKey(t.getTime() + 864e5)) return "غدًا"; if (k === dayKey(t.getTime() - 864e5)) return "أمس";
+    return x.toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" }); };
+  const timeLabel = d => new Date(d).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
+  const leftLabel = ms => { const m = Math.round(ms / 6e4); if (m < 60) return "بعد " + m + " دقيقة"; const h = Math.floor(m / 60); if (h < 24) return "بعد " + h + " ساعة"; return "بعد " + Math.round(h / 24) + " يوم"; };
+  async function loadSchedule(c) {
+    const from = new Date(Date.now() - 7 * 864e5).toISOString();
+    const [ls, ex, rs] = await Promise.all([
+      q(c.sb.from("tl_lessons").select("*").eq("student_id", c.uid).gte("starts_at", from).order("starts_at").limit(120)),
+      q(c.sb.from("tl_exams").select("id,title,student_id,questions,starts_at,duration_min").not("starts_at", "is", null).gte("starts_at", from).order("starts_at").limit(60)).catch(() => []),
+      q(c.sb.from("tl_exam_results").select("exam_id,score,total").eq("student_id", c.uid)).catch(() => [])
+    ]);
+    const done = Object.fromEntries(rs.map(r => [r.exam_id, r]));
+    const ev = [
+      ...ls.map(l => ({ kind: "lesson", id: l.id, at: l.starts_at, title: l.subject || "حصة تلاوة", mins: l.duration_min, url: l.meeting_url })),
+      ...ex.filter(e => !e.student_id || e.student_id === c.uid).map(e => ({ kind: "exam", id: e.id, at: e.starts_at, title: e.title, mins: e.duration_min, qn: (e.questions || []).length, res: done[e.id] }))
+    ].sort((a, b) => new Date(a.at) - new Date(b.at));
+    return ev;
+  }
+  const evHtml = e => {
+    const t = new Date(e.at).getTime(), now = Date.now(), end = t + (e.mins || 30) * 6e4, live = now >= t && now <= end, past = now > end;
+    let tag;
+    if (e.kind === "exam") tag = e.res ? `<span class="tag ok">✅ ${e.res.score} / ${e.res.total}</span>` : past ? '<span class="tag bad">لم يُحل</span>' : live ? '<span class="tag warn">الآن</span>' : `<span class="tag">${leftLabel(t - now)}</span>`;
+    else tag = live ? '<span class="tag warn">جارية الآن</span>' : past ? '<span class="tag">انتهت</span>' : `<span class="tag">${leftLabel(t - now)}</span>`;
+    const sub = e.kind === "exam" ? `اختبار • ${e.qn || 0} سؤال${e.mins ? " • " + e.mins + " د" : ""}` : `حصة${e.mins ? " • " + e.mins + " د" : ""}`;
+    const act = e.kind === "lesson" && e.url && !past ? `<a class="sc-join" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">🔗 دخول الحصة</a>` : e.kind === "exam" && !e.res && !past ? `<button type="button" class="sc-join ex" data-goex="1">ابدأ الاختبار</button>` : "";
+    return `<article class="sc-item ${e.kind}${past ? " past" : ""}"><div class="sc-ic">${e.kind === "exam" ? ICO_EXAM : ICO_LESSON}</div><div class="sc-body"><b>${esc(e.title)}</b><div class="mut">${sub}</div><div class="mut">🕒 ${timeLabel(e.at)}</div>${act}</div><div class="sc-side">${tag}</div></article>`;
+  };
+
   start({ role: "student", table: "tl_students", tabs: [
     { icon: "🏠", label: "الرئيسية", render: async (pg, c) => {
-      const [ln, ls, rp, rs, certs, prides] = await Promise.all([
+      const [ln, ls, rp, rs, certs, prides, ads] = await Promise.all([
         q(c.sb.from("tl_links").select("status").eq("student_id", c.uid)),
         q(c.sb.from("tl_lessons").select("*").eq("student_id", c.uid).gte("starts_at", new Date(Date.now() - 36e5).toISOString()).order("starts_at").limit(10)),
         q(c.sb.from("tl_reports").select("level").eq("student_id", c.uid).order("report_date", { ascending: false })),
         q(c.sb.from("tl_exam_results").select("id").eq("student_id", c.uid)),
         c.sb.from("tl_certificates").select("id", { count: "exact", head: true }).eq("student_id", c.uid).then(r => r.count || 0).catch(() => 0),
-        c.sb.from("tl_pride_messages").select("id", { count: "exact", head: true }).eq("student_id", c.uid).then(r => r.count || 0).catch(() => 0)
+        c.sb.from("tl_pride_messages").select("id", { count: "exact", head: true }).eq("student_id", c.uid).then(r => r.count || 0).catch(() => 0),
+        loadAds(c)
       ]), m = c.me;
       const activeT = ln.filter(x => x.status === "active").length;
       const curLevel = rp[0] ? rp[0].level : m.level;
@@ -57,6 +124,7 @@
           <div class="st-box"><b>${rp.length}</b><small>تقييمات الكراسة</small></div>
           <div class="st-box"><b>${rs.length}</b><small>اختبارات منجزة</small></div>
         </div>
+        ${adsHtml(ads)}
         <div class="honor-shortcuts">
           <button type="button" class="honor-tile certs" id="goCerts"><em>📜</em><div><b>قسم الشهادات (${certs})</b><small>شهادات التقدير من معلميك</small></div></button>
           <button type="button" class="honor-tile prides" id="goPrides"><em>💌</em><div><b>قسم رسائل الفخر (${prides})</b><small>رسائل التشجيع من ولي أمرك</small></div></button>
@@ -64,6 +132,7 @@
         <h3>📅 حصصي القادمة</h3>
         <div class="card">${ls.length ? ls.map(l => `<div class="row"><div><b>📖 ${esc(l.subject || "حصة تلاوة")}</b><div class="mut">${l.duration_min} دقيقة</div></div><div style="text-align:left"><span class="tag">${fd(l.starts_at)}</span>${l.meeting_url ? `<div style="margin-top:4px"><a class="tag ok" href="${esc(l.meeting_url)}" target="_blank" rel="noopener">🔗 دخول الحصة</a></div>` : ""}</div></div>`).join("") : '<p class="lead">لا توجد حصص قادمة حاليًا</p>'}</div>`;
       uc.bind(pg);
+      bindAds(pg, c);
       $("#goCerts").onclick = () => { c.honorSec = "certs"; c.go(3); };
       $("#goPrides").onclick = () => { c.honorSec = "prides"; c.go(3); };
     } },
@@ -136,6 +205,18 @@
       pg.innerHTML = '<div id="rateBox"></div><div id="finderBox"></div>';
       TeacherRating.mount($("#rateBox"), c, ts.filter(x => lk[x.user_id] === "active")).catch(() => {});
       TeacherFinder.mount($("#finderBox"), c, ts, lk);
+    } },
+    { icon: "📅", label: "جدولي", render: async (pg, c) => {
+      const ev = await loadSchedule(c), now = Date.now();
+      const nextOne = ev.find(e => new Date(e.at).getTime() > now);
+      const up = ev.filter(e => new Date(e.at).getTime() + (e.mins || 30) * 6e4 >= now), old = ev.filter(e => new Date(e.at).getTime() + (e.mins || 30) * 6e4 < now).reverse().slice(0, 8);
+      const group = list => { const g = {}; list.forEach(e => (g[dayKey(e.at)] = g[dayKey(e.at)] || []).push(e)); return Object.values(g).map(a => `<h4 class="sc-day">${dayLabel(a[0].at)}</h4>${a.map(evHtml).join("")}`).join(""); };
+      pg.innerHTML = `<h3>📅 جدولي</h3>
+        <div class="sc-legend"><span class="lesson">${ICO_LESSON}<em>حصة</em></span><span class="exam">${ICO_EXAM}<em>اختبار</em></span></div>
+        ${nextOne ? `<div class="sc-next ${nextOne.kind}"><small>الموعد القادم</small><b>${esc(nextOne.title)}</b><span>${nextOne.kind === "exam" ? "اختبار" : "حصة"} • ${dayLabel(nextOne.at)} ${timeLabel(nextOne.at)} • ${leftLabel(new Date(nextOne.at) - now)}</span></div>` : ""}
+        ${up.length ? group(up) : '<div class="card"><p class="lead">لا توجد حصص أو اختبارات قادمة في جدولك الآن.</p></div>'}
+        ${old.length ? `<h4 class="sc-day past">السابقة</h4>${old.map(evHtml).join("")}` : ""}`;
+      pg.querySelectorAll("[data-goex]").forEach(b => b.onclick = () => c.go(2));
     } },
     { icon: "💬", label: "الدردشة", isChat: true, render: (pg, c) => chat(pg, c) }
   ] });

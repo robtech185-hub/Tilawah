@@ -437,3 +437,34 @@ dialog#notifDlg::backdrop{background:rgba(15,12,41,.72);backdrop-filter:blur(4px
 .xs-bar{height:6px;border-radius:9px;background:#e8eef8;overflow:hidden;margin-top:4px;min-width:90px}
 .xs-bar i{display:block;height:100%;background:#16a34a}.xs-bar i.mid{background:#f59e0b}.xs-bar i.low{background:#dc2626}
 .xs-pend{color:#b45309}
+
+/* ===== إعلانات الصفحة الرئيسية للطالب ===== */
+.ad-slot{position:relative;margin:14px 0;border-radius:18px;overflow:hidden;background:#f3f0fb;box-shadow:0 6px 18px rgba(59,29,138,.14)}
+.ad-track{position:relative;width:100%;aspect-ratio:2/1}
+.ad-slide{position:absolute;inset:0;display:block;opacity:0;pointer-events:none;transition:opacity .6s ease}
+.ad-slide.on{opacity:1;pointer-events:auto}
+.ad-slide img{width:100%;height:100%;object-fit:cover;display:block}
+.ad-tag{position:absolute;top:8px;right:8px;z-index:2;background:rgba(0,0,0,.55);color:#fff;font-size:.7rem;padding:2px 9px;border-radius:999px}
+.ad-dots{position:absolute;bottom:8px;left:0;right:0;z-index:2;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.ad-dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.55)}
+.ad-dots i.on{background:#fff;width:18px;border-radius:6px;transition:width .3s}
+
+/* ===== جدولي: الحصص (بنفسجي/أزرق) والاختبارات (برتقالي) بأيقونتين مختلفتين ===== */
+.sc-legend{display:flex;gap:10px;margin:0 0 10px}
+.sc-legend span{display:inline-flex;align-items:center;gap:6px;padding:4px 12px 4px 8px;border-radius:999px;font:700 .8rem Tajawal,sans-serif}
+.sc-legend span svg{width:18px;height:18px}.sc-legend em{font-style:normal}
+.sc-legend .lesson{background:#ede9fe;color:#4c1d95}.sc-legend .exam{background:#ffedd5;color:#9a3412}
+.sc-day{margin:16px 2px 8px;color:var(--blue);font:800 1rem Cairo,sans-serif}.sc-day.past{color:var(--mute)}
+.sc-next{border-radius:18px;padding:14px 16px;color:#fff;display:flex;flex-direction:column;gap:3px;margin-bottom:6px;box-shadow:0 8px 20px rgba(59,29,138,.22)}
+.sc-next.lesson{background:linear-gradient(135deg,#4c1d95,#6d4fd8)}.sc-next.exam{background:linear-gradient(135deg,#c2410c,#f08a24)}
+.sc-next small{opacity:.85}.sc-next b{font:800 1.1rem Cairo,sans-serif}.sc-next span{font-size:.88rem;opacity:.95}
+.sc-item{display:flex;align-items:flex-start;gap:12px;background:#fff;border:1px solid #e7e3f6;border-radius:16px;padding:12px;margin-bottom:10px;box-shadow:0 3px 10px rgba(59,29,138,.06)}
+.sc-item.past{opacity:.62}
+.sc-ic{flex:0 0 48px;height:48px;border-radius:15px;display:grid;place-items:center;color:#fff}
+.sc-item.lesson .sc-ic{background:linear-gradient(135deg,#5b3fc4,#8b6cf0)}
+.sc-item.exam .sc-ic{background:linear-gradient(135deg,#e2570f,#f5a02e);border-radius:50%}
+.sc-item.lesson{border-inline-start:4px solid #6d4fd8}.sc-item.exam{border-inline-start:4px solid #f08a24}
+.sc-body{flex:1;min-width:0}.sc-body b{display:block;font-size:1rem;color:#2a1a5e;overflow-wrap:anywhere}
+.sc-side{flex:0 0 auto}
+.sc-join{display:inline-block;margin-top:8px;padding:6px 14px;border-radius:12px;border:0;background:#ede9fe;color:#4c1d95;font:800 .82rem Tajawal,sans-serif;text-decoration:none;cursor:pointer}
+.sc-join.ex{background:#ffedd5;color:#9a3412}

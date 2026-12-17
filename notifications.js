@@ -17,10 +17,76 @@
     } catch (_) {}
   };
 
+  // حالة الإشعارات البعيدة (FCM): تصبح true بعد نجاح تسجيل الجهاز
+  let pushActive = false;
+  const TOKEN_KEY = "tl_fcm_token";
+  let curSb = null;
+
+  async function saveToken(token) {
+    try { localStorage.setItem(TOKEN_KEY, token); } catch (_) {}
+    if (!curSb) return;
+    try { await curSb.rpc("tl_register_push_token", { p_token: token, p_platform: "android" }); } catch (_) {}
+  }
+  async function unregisterToken() {
+    let t = ""; try { t = localStorage.getItem(TOKEN_KEY) || ""; } catch (_) {}
+    if (!t || !curSb) return;
+    await Promise.race([
+      curSb.rpc("tl_unregister_push_token", { p_token: t }).then(() => {}, () => {}),
+      new Promise(r => setTimeout(r, 3000))
+    ]);
+  }
+  // قبل تسجيل الخروج: نحذف رمز الجهاز حتى لا تصل إشعارات الحساب السابق
+  document.addEventListener("click", async e => {
+    const b = e.target && e.target.closest ? e.target.closest("#out") : null;
+    if (!b || b._tlGo) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    try { await unregisterToken(); } catch (_) {}
+    b._tlGo = true; b.click();
+  }, true);
+
+
+  // ===== تذكيرات الحصص والاختبارات (إشعارات محلية مجدولة: تعمل حتى والتطبيق مغلق) =====
+  const REM_KEY = "tl_rem_ids";
+  const hash = str => { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return 1000000000 + (Math.abs(h) % 900000000); };
+  async function syncReminders(c) {
+    const ln = LocalN(); if (!ln || !ln.schedule) return;
+    try {
+      const from = new Date(Date.now() - 36e5).toISOString();
+      const [ls, ex, rs] = await Promise.all([
+        c.sb.from("tl_lessons").select("id,starts_at,subject").eq("student_id", c.uid).gte("starts_at", from).order("starts_at").limit(40).then(r => r.data || []),
+        c.sb.from("tl_exams").select("id,title,student_id,starts_at").not("starts_at", "is", null).gte("starts_at", from).order("starts_at").limit(40).then(r => r.data || []).catch(() => []),
+        c.sb.from("tl_exam_results").select("exam_id").eq("student_id", c.uid).then(r => r.data || []).catch(() => [])
+      ]);
+      const done = new Set(rs.map(r => r.exam_id)), now = Date.now(), list = [];
+      const add = (key, at, title, body) => { if (at > now + 5000) list.push({ id: hash(key), title, body, schedule: { at: new Date(at), allowWhileIdle: true }, channelId: CHANNEL_ID, smallIcon: "ic_stat_tilawa", largeIcon: "ic_tilawa_large", iconColor: "#3b1d8a" }); };
+      ls.forEach(l => {
+        const t = new Date(l.starts_at).getTime(), nm = l.subject || "حصة تلاوة";
+        add("L1" + l.id, t - 60 * 6e4, "حصة بعد ساعة", nm);
+        add("L2" + l.id, t - 10 * 6e4, "حصتك تبدأ بعد 10 دقائق", nm);
+        add("L3" + l.id, t, "حصتك تبدأ الآن", nm);
+      });
+      ex.filter(e => (!e.student_id || e.student_id === c.uid) && !done.has(e.id)).forEach(e => {
+        const t = new Date(e.starts_at).getTime();
+        add("E1" + e.id, t - 24 * 36e5, "اختبار غدًا", e.title);
+        add("E2" + e.id, t - 60 * 6e4, "اختبار بعد ساعة", e.title);
+        add("E3" + e.id, t, "موعد الاختبار الآن", e.title);
+      });
+      let old = []; try { old = JSON.parse(localStorage.getItem(REM_KEY) || "[]"); } catch (_) {}
+      if (old.length) await ln.cancel({ notifications: old.map(id => ({ id })) }).catch(() => {});
+      const next = list.slice(0, 60);
+      if (next.length) {
+        await ensureChannel(ln);
+        await ln.schedule({ notifications: next.map(n => ({ ...n, title: clean(n.title), body: clean(n.body) })) });
+      }
+      try { localStorage.setItem(REM_KEY, JSON.stringify(next.map(n => n.id))); } catch (_) {}
+    } catch (_) {}
+  }
+
   async function ensurePermission() {
     try {
       const ln = LocalN();
       if (ln) {
+        await ensureChannel(ln);   // قناة tilawa_main يجب أن تكون موجودة ليستخدمها FCM
         const perm = await ln.requestPermissions();
         const pn = PushN();
         if (pn) {
@@ -63,7 +129,6 @@
             id: Math.floor(Date.now() % 2000000000),
             title,
             body,
-            schedule: { at: new Date(Date.now() + 250) },
             channelId: CHANNEL_ID,
             smallIcon: "ic_stat_tilawa",   // شعار تلاوة (أبيض) في شريط الحالة
             largeIcon: "ic_tilawa_large",  // شعار تلاوة الملوّن داخل الإشعار
@@ -111,14 +176,19 @@
   }
 
   function startMonitor(c, onChange) {
+    curSb = c.sb;
     const st = loadState(c.uid);
     const firstBoot = Object.keys(st.seen).length === 0;
 
-    if (LocalN()) ensurePermission();
+    const permP = LocalN() ? ensurePermission() : null;
     const pn = PushN();
     if (pn && pn.addListener) {
+      pn.addListener("registration", t => { if (t && t.value) { pushActive = true; saveToken(t.value); } });
+      pn.addListener("registrationError", () => { pushActive = false; });
       pn.addListener("pushNotificationReceived", n => {
-        const item = { id: "push-" + Date.now(), title: clean(n.title) || "إشعار جديد", body: clean(n.body), at: new Date().toISOString(), read: false };
+        const k = n.data && n.data.key;
+        if (k) { if (st.seen[k]) return; st.seen[k] = 1; }
+        const item = { id: k || "push-" + Date.now(), title: clean(n.title) || "إشعار جديد", body: clean(n.body), at: new Date().toISOString(), read: false };
         st.items.unshift(item); saveState(c.uid, st);
         showToast(item); onChange(st.items);
       });
@@ -131,7 +201,7 @@
       st.items.unshift(item);
       if (!firstBoot) {
         showToast(item);
-        fireNative(item);
+        if (!pushActive) fireNative(item);   // مع FCM يصل الإشعار من الخادم، فلا نكرره محليًا
       }
       return true;
     };
@@ -160,11 +230,13 @@
 
     check();
     const timer = setInterval(check, 20000);
+    // مزامنة التذكيرات عند فتح التطبيق ثم كل 15 دقيقة
+    const remTimer = LocalN() ? (permP.then(() => syncReminders(c)), setInterval(() => syncReminders(c), 15 * 60 * 1000)) : null;
     return {
       getItems: () => st.items,
       markAllRead: () => { st.items.forEach(i => i.read = true); saveState(c.uid, st); onChange(st.items); },
-      enableNative: async () => { const ok = await ensurePermission(); return ok; },
-      stop: () => clearInterval(timer)
+      enableNative: async () => { const ok = await ensurePermission(); if (ok) syncReminders(c); return ok; },
+      stop: () => { clearInterval(timer); if (remTimer) clearInterval(remTimer); }
     };
   }
 
